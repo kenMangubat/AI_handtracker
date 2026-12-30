@@ -1,0 +1,41 @@
+# Roadmap and Progress
+
+Build the project **in this order**. After finishing a step, tick its box and add a short note under **Changelog**.
+Specification: [PROJECT_SPEC.md](PROJECT_SPEC.md) · Agent rules: [../AGENTS.md](../AGENTS.md)
+
+## Phase 0: Planning
+- [x] Define requirements with the user
+- [x] Create folder structure, README, AGENTS.md, spec and roadmap
+
+## Phase 1: Environment
+- [ ] Install Python 3.10–3.12 (64-bit) and create `.venv`
+- [ ] `pip install -r requirements.txt` succeeds
+- [ ] Verify webcam opens with OpenCV
+
+## Phase 2: Core Modules
+- [ ] `config.py`: all constants (camera, model, thresholds, smoothing, hold, notes, colors, keys)
+- [ ] `camera.py`: open, read mirrored frame, release, error handling
+- [ ] `hand_tracker.py`: model auto-download, HandLandmarker (VIDEO mode, 2 hands), return `HandResult` list
+- [ ] `finger_logic.py`: any-angle finger rules, `FingerState`
+- [ ] `smoothing.py`: majority-vote smoother per hand + `HoldTracker`
+- [ ] `sound.py`: pre-generated tones, non-blocking play, mute, safe fallback
+- [ ] `hud.py`: skeleton, hand labels, counter panel, hold bar, status line
+
+## Phase 3: Integration
+- [ ] `main.py`: main loop, key handling (`s`, `m`, `q`/`Esc`), window-close detection, FPS, clean shutdown
+
+## Phase 4: Testing and Tuning
+- [ ] Unit tests for `finger_logic` (straight, curled, rotated, upside-down synthetic hands)
+- [ ] Unit tests for `smoothing` / `HoldTracker`
+- [ ] Manual test: every count 0–10 with both hands at several angles
+- [ ] Tune thresholds in `config.py` from the real-world tests
+
+## Phase 5: Polish and Publish
+- [ ] Update README (screenshot/GIF, final instructions)
+- [ ] Add a `LICENSE`
+- [ ] Push to GitHub
+
+---
+
+## Changelog
+- **2026-12-30**: Project planned. Structure and documentation created.
