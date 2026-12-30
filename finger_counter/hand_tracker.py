@@ -7,6 +7,7 @@ MediaPipe results into plain ``HandResult`` dataclasses.
 """
 
 from dataclasses import replace
+from math import dist
 from pathlib import Path
 from types import TracebackType
 import urllib.error
@@ -95,6 +96,28 @@ def _resolve_duplicate_handedness(results: list[HandResult]) -> list[HandResult]
     return updated
 
 
+def _palm_center(hand: HandResult) -> tuple[float, float]:
+    """Locate the palm in frame-height units without using fingertip positions."""
+    wrist = hand.landmarks[config.WRIST_INDEX]
+    middle = hand.landmarks[config.MIDDLE_MCP_INDEX]
+    return (
+        (wrist[0] + middle[0]) * hand.image_aspect_ratio / 2,
+        (wrist[1] + middle[1]) / 2,
+    )
+
+
+def _nearby_hand(hand: HandResult, previous: list[HandResult]) -> str | None:
+    """Match only an unambiguous nearby palm, never a fixed screen side."""
+    center = _palm_center(hand)
+    wrist = hand.landmarks[config.WRIST_INDEX]
+    base = (wrist[0] * hand.image_aspect_ratio, wrist[1])
+    radius = 2 * dist(center, base) * config.LABEL_MATCH_PALM_FRACTION
+    matches = [
+        old.handedness for old in previous if dist(center, _palm_center(old)) < radius
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 class HandTracker:
     """Tracks up to two hands in mirrored video frames using MediaPipe Tasks."""
 
@@ -126,6 +149,37 @@ class HandTracker:
         )
         self._landmarker = HandLandmarker.create_from_options(options)
         self._last_timestamp_ms: int = -1
+        self._previous_hands: list[HandResult] = []
+        self._previous_time_ms = -1
+        self._pending_switches: set[str] = set()
+
+    def _stabilize_labels(
+        self, hands: list[HandResult], timestamp_ms: int
+    ) -> list[HandResult]:
+        """Defer a nearby label change for one frame, then accept it if repeated."""
+        if not hands:
+            return []
+
+        pending: set[str] = set()
+        stable = []
+        elapsed_ms = timestamp_ms - self._previous_time_ms
+        recent = elapsed_ms < config.TRACKING_GRACE_SECONDS * 1000
+        for hand in hands:
+            old = _nearby_hand(hand, self._previous_hands) if recent else None
+            if old and old != hand.handedness and old not in self._pending_switches:
+                pending.add(old)
+                hand = replace(hand, handedness=old)
+            stable.append(hand)
+
+        # Never assign a previous identity to two current detections.
+        if len({hand.handedness for hand in stable}) != len(hands):
+            stable = hands
+            pending.clear()
+
+        self._previous_hands = stable
+        self._previous_time_ms = timestamp_ms
+        self._pending_switches = pending
+        return stable
 
     def detect(self, frame_bgr: np.ndarray, timestamp_ms: int) -> list[HandResult]:
         """Run hand landmark detection on an already-mirrored BGR frame.
@@ -189,7 +243,8 @@ class HandTracker:
                 )
             )
 
-        return _resolve_duplicate_handedness(results)
+        unique = _resolve_duplicate_handedness(results)
+        return self._stabilize_labels(unique, timestamp_ms)
 
     def close(self) -> None:
         """Release MediaPipe landmarker resources."""

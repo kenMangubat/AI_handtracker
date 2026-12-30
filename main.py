@@ -103,13 +103,14 @@ def main() -> int:
             timestamp_ms = int((now - start_time) * 1000.0)
             hands = tracker.detect(frame, timestamp_ms)
             raw_states = [finger_logic.evaluate(hand) for hand in hands]
-            smoothed_states = smoother.update(raw_states)
+            smoothed_states = smoother.update(raw_states, now=now)
             total = sum(state.count for state in smoothed_states.values())
 
             hold_event = hold_tracker.update(
                 total=total,
-                hands_visible=bool(smoothed_states),
+                hands_visible=bool(hands),
                 now=now,
+                tracking_gap=smoother.tracking_gap,
             )
             if hold_event.triggered and not app_state.muted:
                 tones.play(total)

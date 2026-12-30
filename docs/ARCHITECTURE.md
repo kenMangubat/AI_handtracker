@@ -75,7 +75,7 @@ flowchart TD
 | `camera.py` | 2 | `cv2.VideoCapture` | `Camera(index, width, height)`, `.read() -> np.ndarray \| None` (mirrored BGR), `.release()` | cv2, config |
 | `hand_tracker.py` | 2 | MediaPipe `HandLandmarker`, model file | `ensure_model() -> Path`, `HandTracker()`, `.detect(frame_bgr, timestamp_ms) -> list[HandResult]`, `.close()` | mediapipe, cv2*, config, datatypes |
 | `finger_logic.py` | 3 | Geometry rules | `angle(a, b, c) -> float`, `fingers_raised(world_lm) -> dict[str, bool]`, `evaluate(hand: HandResult) -> FingerState` | numpy, config, datatypes |
-| `smoothing.py` | 3 | Frame history, hold timer | `HandSmoother.update(states) -> dict[str, FingerState]`, `HoldTracker.update(total, hands_visible, now) -> HoldEvent` | config, datatypes |
+| `smoothing.py` | 3 | Frame history, display grace, hold timer | `HandSmoother.update(states, *, now=None) -> dict[str, FingerState]`, `HoldTracker.update(total, hands_visible, now, *, tracking_gap=False) -> HoldEvent` | config, datatypes |
 | `sound.py` | 2 | Audio buffers + backend | `TonePlayer()`, `.play(count)`, `.available: bool` | numpy, sounddevice / winsound, config |
 | `hud.py` | 2 | All drawing | `draw(frame, hands, states, total, hold, app_state) -> None` (draws in place) | cv2, numpy, Pillow (optional), config, datatypes |
 | `config.py` | 4 | Constants only | module-level UPPER_CASE constants | pathlib only |
@@ -131,7 +131,7 @@ classDiagram
 
 **Conventions:**
 - Finger names are always exactly `"Thumb"`, `"Index"`, `"Middle"`, `"Ring"`, `"Pinky"`, in that order. Define them once as `config.FINGER_NAMES`.
-- The camera mirrors the frame once. `hand_tracker` maps model labels to the user's real hand via `SWAP_HANDEDNESS` before resolving duplicate labels. Smoothing and drawing consume the same corrected labels.
+- The camera mirrors the frame once. `hand_tracker` applies `SWAP_HANDEDNESS` and resolves duplicates. A unique match within `LABEL_MATCH_PALM_FRACTION` of the current wrist-to-middle-knuckle length can defer a label switch by one detection. Matching uses the palm midpoint and ignores old or ambiguous matches. Smoothing and drawing consume the same corrected labels.
 - Each hand has **21** normalized image points and the actual frame aspect ratio. Metric landmarks are either 21 points or an empty list. `finger_logic.evaluate` starts with metric geometry and checks missed fingers against the aspect-corrected image skeleton when the palm is clearly visible (PROJECT_SPEC §4).
 
 ---
@@ -155,9 +155,9 @@ sequenceDiagram
         M->>F: evaluate(hand)
         F-->>M: FingerState (raw)
     end
-    M->>S: HandSmoother.update(raw states)
+    M->>S: HandSmoother.update(raw states, now=now)
     S-->>M: smoothed states by hand
-    M->>S: HoldTracker.update(total, hands_visible, now)
+    M->>S: HoldTracker.update(total, bool(hands), now, tracking_gap=smoother.tracking_gap)
     S-->>M: HoldEvent
     opt event.triggered and not muted
         M->>A: play(total) (returns immediately)
@@ -178,7 +178,9 @@ sequenceDiagram
 | ----- | ----- | -------- |
 | `show_skeleton`, `muted`, `fps`, `running` | `AppState` in `main.py` | whole run |
 | Last N finger states per hand | `HandSmoother` | cleared per hand when that hand disappears |
-| Current held value, hold start time, fired flag | `HoldTracker` | whole run |
+| Last displayed fingers and sighting time | `HandSmoother` | retained through short gaps only when timestamps are supplied |
+| Current held value, start time, last confirmed time, pause and fired flags | `HoldTracker` | reset on loss of all hands beyond grace |
+| Previous detections and deferred label changes | `HandTracker` | eligible for matching within `TRACKING_GRACE_SECONDS` |
 | Last timestamp sent to MediaPipe | `HandTracker` | whole run (must strictly increase) |
 | Pre-generated tone buffers | `TonePlayer` | whole run |
 
@@ -195,11 +197,17 @@ stateDiagram-v2
     Holding --> Fired : same total for HOLD_SECONDS, emit triggered
     Fired --> Fired : same total, no repeat
     Fired --> Holding : total changed, restart timer
-    Holding --> Idle : no hands visible
-    Fired --> Idle : no hands visible
+    Holding --> Paused : brief tracking gap
+    Fired --> Paused : brief tracking gap
+    Paused --> Holding : resume unfinished hold or start new count
+    Paused --> Fired : same completed hold, no trigger
+    Paused --> Idle : all hands lost beyond grace
+    Holding --> Idle : no hands after grace
+    Fired --> Idle : no hands after grace
 ```
 
 - `progress = min(elapsed / HOLD_SECONDS, 1.0)` while Holding, `1.0` in Fired and `0.0` in Idle.
+- The smoother uses a short majority window. A rolling one-vote margin must agree with the two newest readings to change a finger. Missing hands lose their vote history immediately. An unconfirmed display state sets `tracking_gap`, freezing the timer until the next confirmed frame. The HUD receives only current landmarks for drawing skeletons.
 - `triggered` is `True` for **exactly one frame**: the transition into Fired.
 - Idle (no hands) never fires, so walking away doesn't play the "0" tone.
 
@@ -243,7 +251,7 @@ flowchart TD
 | Camera can't open | Fatal: message with tips (close other apps, try another `CAMERA_INDEX`, privacy settings) |
 | Camera read fails mid-run | Retry a few frames, then exit the loop gracefully |
 | No audio device / backend error | **Non-fatal**: `TonePlayer.available = False`, HUD shows `Sound: N/A` |
-| No hands in frame | Normal: counter shows `-`, HoldTracker goes Idle |
+| No hands in frame | Playback is suppressed immediately. After the short grace period the counter shows `-` and HoldTracker goes Idle. |
 | Two hands with the same label | Fix in `hand_tracker` (keep higher score, relabel the other one) |
 
 Cleanup always runs in a `try/finally` block in `main.py`.

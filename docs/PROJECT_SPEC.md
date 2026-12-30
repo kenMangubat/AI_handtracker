@@ -57,16 +57,19 @@ Use the laptop webcam and AI hand tracking to count raised fingers in real time 
   ```
 - Total = sum of both hands' counts (0–10).
 - If two hands get the same handedness label (rare MediaPipe error), keep the one with the higher score and relabel the other one as the opposite hand.
+- For a palm near exactly one recent palm, defer a label change for one detection. Accept a repeated change. If matching would create duplicate labels, keep the distinct classifications from this frame.
 
 ### FR-4: Smoothing
 - Smooth **each hand's per-finger states** (or each hand's count) with a majority vote over the last `config.SMOOTHING_WINDOW` frames (default 5).
-- When a hand disappears, clear its history so stale values don't leak.
+- Once the window is full, a one-vote majority needs agreement from the two latest samples to switch a finger. A stronger majority applies immediately. Exact ties use the latest sample.
+- When a detection drops out, discard its votes immediately. The HUD may keep the last count for up to `TRACKING_GRACE_SECONDS` (default 0.12 s from the last sighting). Only current detections get skeletons. A replacement label cancels the missing hand's display grace.
 
 ### FR-5: Hold-to-Play Tone
 - Track the **smoothed total**. If it stays the same for `config.HOLD_SECONDS` (default 0.5 s), play that count's tone **once**.
 - Don't play again until the total changes and is held again.
 - Expose hold progress (0.0–1.0) for the HUD.
 - Count `0` with **no hands visible** should **not** trigger a tone (avoids beeping when the user walks away). Count `0` from a visible closed fist **does** trigger it.
+- Pause progress and suppress triggers while a displayed hand is missing. Resume an unchanged count without crediting the gap. Restart the hold on a changed total or after losing all hands beyond the grace period.
 
 ### FR-6: Sound
 - 11 notes, C-major scale:
@@ -164,9 +167,9 @@ try:
         frame = camera.read_mirrored()
         hands = tracker.detect(frame, timestamp_ms)
         states = [finger_logic.evaluate(h) for h in hands]
-        smoothed = smoother.update(states)          # per hand label
-        total = sum(s.count for s in smoothed)
-        event = hold_tracker.update(total, hands_visible=bool(hands), now)
+        smoothed = smoother.update(states, now=now)
+        total = sum(s.count for s in smoothed.values())
+        event = hold_tracker.update(total, bool(hands), now, tracking_gap=smoother.tracking_gap)
         if event.triggered and not muted: tones.play(total)
         hud.draw(frame, hands, smoothed, total, event.progress, flags, fps)
         cv2.imshow(...); handle keys

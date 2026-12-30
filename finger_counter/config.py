@@ -90,6 +90,10 @@ PROJECTED_OUTER_MIN_REACH: float = 0.28
 # Smoothing & Hold-to-Trigger
 # ---------------------------------------------------------------------------
 SMOOTHING_WINDOW: int = 5
+# Keep the last displayed count through short gaps, without advancing a hold.
+TRACKING_GRACE_SECONDS: float = 0.12
+# Reject isolated label flips only for nearby, unambiguous palm matches.
+LABEL_MATCH_PALM_FRACTION: float = 0.5
 HOLD_SECONDS: float = 0.5
 
 # ---------------------------------------------------------------------------

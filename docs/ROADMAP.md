@@ -28,7 +28,8 @@ Specification: [PROJECT_SPEC.md](PROJECT_SPEC.md) · Architecture: [ARCHITECTURE
 
 ## Phase 4: Testing and Tuning
 - [x] Unit tests for `finger_logic` (straight, curled, rotated, upside-down synthetic hands)
-- [ ] Unit tests for `smoothing` / `HoldTracker`
+- [x] Unit tests for `smoothing` / `HoldTracker` and a headless test for muted playback
+- [x] Phase 4B detection stability — filter alternating votes, bridge brief gaps, stabilize hand labels and pause tone timing during uncertain frames
 - [ ] Manual test: verify Left and Right separately, then every count 0–10 at several angles with palms and backs of hands facing the camera
 - [ ] Tune thresholds in `config.py` from the real-world tests
 
@@ -46,3 +47,5 @@ Specification: [PROJECT_SPEC.md](PROJECT_SPEC.md) · Architecture: [ARCHITECTURE
 - **2026-12-30**: Completed Phase 2 — implemented all 8 core modules in `finger_counter/` (`config.py`, `datatypes.py`, `camera.py`, `hand_tracker.py`, `finger_logic.py`, `smoothing.py`, `sound.py`, `hud.py`) and verified layer boundaries, pure logic, `sounddevice` backend, and HUD rendering.
 - **2026-12-30**: Completed Phase 3 — implemented `main.py` integration loop, upgraded `hud.py` to a modern frosted-glass UI with `Segoe UI` typography (via `Pillow` with OpenCV fallback), visual finger pills, glowing raised fingertips, and floating bottom control dock, downloaded `models/hand_landmarker.task`, and verified end-to-end pipeline (~49 FPS on CPU).
 - **2026-12-30**: Phase 4 added tests for palm-facing undercounts, rotated poses and hand labels. Added an image-based check for missed fingers and corrected reversed labels while preserving the mirrored view. Live verification remains open.
+- **2026-12-30**: Completed Phase 4A automated testing. Added 23 smoothing and hold-timer cases plus one app-loop test with simulated inputs and audio. All 68 tests passed.
+- **2026-12-31**: Completed Phase 4B. Added a 120 ms display grace period, split-vote stabilization and nearby palm matching. All 81 tests and a 40-frame headless run passed with simulated inputs. Live testing and threshold tuning remain open.
