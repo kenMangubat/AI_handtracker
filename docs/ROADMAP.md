@@ -9,9 +9,9 @@ Specification: [PROJECT_SPEC.md](PROJECT_SPEC.md) · Architecture: [ARCHITECTURE
 - [x] Write architecture document (layers, data contracts, sequence, state machine, threading)
 
 ## Phase 1: Environment
-- [ ] Install Python 3.10–3.12 (64-bit) and create `.venv`
-- [ ] `pip install -r requirements.txt` succeeds
-- [ ] Verify webcam opens with OpenCV
+- [x] Install Python 3.10–3.12 (64-bit) and create `.venv`
+- [x] `pip install -r requirements.txt` succeeds
+- [x] Verify webcam opens with OpenCV
 
 ## Phase 2: Core Modules
 - [ ] `config.py`: all constants (camera, model, thresholds, smoothing, hold, notes, colors, keys)
@@ -42,3 +42,4 @@ Specification: [PROJECT_SPEC.md](PROJECT_SPEC.md) · Architecture: [ARCHITECTURE
 ## Changelog
 - **2026-12-30**: Project planned. Structure and documentation created.
 - **2026-12-30**: Added `docs/ARCHITECTURE.md` and the `datatypes.py` module for shared dataclasses.
+- **2026-12-30**: Completed Phase 1 — installed Python 3.12.10 (64-bit), created `.venv`, installed dependencies (`opencv-python`, `mediapipe`, `numpy`, `sounddevice`, `pytest`), and verified laptop webcam capture (`640×480`).
