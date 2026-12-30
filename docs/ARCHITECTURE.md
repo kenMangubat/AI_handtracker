@@ -113,6 +113,7 @@ classDiagram
         +bool muted
         +float fps
         +bool running
+        +bool sound_available
     }
     HandResult --> FingerState : finger_logic.evaluate()
     FingerState --> HoldEvent : sum of counts to HoldTracker

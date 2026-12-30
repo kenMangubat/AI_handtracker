@@ -1,13 +1,210 @@
-"""MediaPipe Hand Landmarker wrapper. The ONLY module that imports MediaPipe.
+"""MediaPipe Hand Landmarker wrapper.
 
-Responsibilities (docs/PROJECT_SPEC.md FR-2):
-- Download ``models/hand_landmarker.task`` if it is missing.
-- Create a Tasks API ``HandLandmarker`` (RunningMode.VIDEO, num_hands=2).
-- Accept an already-mirrored BGR frame + monotonic timestamp (ms).
-- Return a list of plain ``HandResult`` dataclasses (handedness, score,
-  normalized landmarks, world landmarks). No MediaPipe objects leak out.
-- Do NOT swap Left/Right labels: the frame is mirrored before inference,
-  which matches MediaPipe's handedness assumption.
-
-Status: not implemented yet. See docs/ROADMAP.md (Phase 2).
+I/O layer module (Layer 2) and the **only** module permitted to import
+``mediapipe``. Handles automatic model download, runs ``HandLandmarker`` in
+``RunningMode.VIDEO``, resolves duplicate handedness labels, and converts
+MediaPipe results into plain ``HandResult`` dataclasses.
 """
+
+from pathlib import Path
+from types import TracebackType
+import urllib.error
+import urllib.request
+
+import cv2
+import mediapipe as mp
+from mediapipe.tasks.python import BaseOptions
+from mediapipe.tasks.python.vision import (
+    HandLandmarker,
+    HandLandmarkerOptions,
+    RunningMode,
+)
+import numpy as np
+
+from finger_counter import config
+from finger_counter.datatypes import HandResult, Point3D
+
+
+class ModelDownloadError(RuntimeError):
+    """Raised when the MediaPipe hand landmarker model cannot be downloaded."""
+
+
+def ensure_model(
+    model_path: Path = config.MODEL_PATH,
+    model_url: str = config.MODEL_URL,
+    timeout: float = config.MODEL_DOWNLOAD_TIMEOUT,
+) -> Path:
+    """Ensure the MediaPipe ``.task`` model exists on disk, downloading if needed.
+
+    Args:
+        model_path: Local destination path for ``hand_landmarker.task``.
+        model_url: Remote HTTPS URL to download the model from.
+        timeout: Network timeout in seconds.
+
+    Returns:
+        Path to the verified local model file.
+
+    Raises:
+        ModelDownloadError: If the download fails or produces an empty file.
+    """
+    if model_path.is_file() and model_path.stat().st_size > 0:
+        return model_path
+
+    model_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = model_path.with_suffix(f"{model_path.suffix}.tmp")
+
+    try:
+        with urllib.request.urlopen(model_url, timeout=timeout) as response:
+            data = response.read()
+        if not data:
+            raise ModelDownloadError("Downloaded model file is empty.")
+        tmp_path.write_bytes(data)
+        tmp_path.replace(model_path)
+    except (urllib.error.URLError, OSError, ModelDownloadError) as exc:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise ModelDownloadError(
+            f"Failed to download MediaPipe hand model: {exc}\n"
+            f"Please download it manually from:\n  {model_url}\n"
+            f"and save it to:\n  {model_path}"
+        ) from exc
+
+    return model_path
+
+
+def _opposite_hand(label: str) -> str:
+    """Return the opposite hand label for ``"Left"`` / ``"Right"``."""
+    return "Right" if label == "Left" else "Left"
+
+
+def _resolve_duplicate_handedness(results: list[HandResult]) -> list[HandResult]:
+    """Deduplicate identical handedness labels when two hands are detected.
+
+    MediaPipe occasionally assigns the same label (e.g., two ``"Left"`` hands)
+    to both hands. Keep the label with higher confidence and flip the other.
+    """
+    if len(results) != 2 or results[0].handedness != results[1].handedness:
+        return results
+
+    keep_idx = 0 if results[0].score >= results[1].score else 1
+    flip_idx = 1 - keep_idx
+    flipped = results[flip_idx]
+    fixed = HandResult(
+        handedness=_opposite_hand(flipped.handedness),
+        score=flipped.score,
+        landmarks=flipped.landmarks,
+        world_landmarks=flipped.world_landmarks,
+    )
+    updated = list(results)
+    updated[flip_idx] = fixed
+    return updated
+
+
+class HandTracker:
+    """Tracks up to two hands in mirrored video frames using MediaPipe Tasks."""
+
+    def __init__(
+        self,
+        model_path: Path = config.MODEL_PATH,
+        num_hands: int = config.NUM_HANDS,
+        min_detection_confidence: float = config.MIN_HAND_DETECTION_CONFIDENCE,
+        min_presence_confidence: float = config.MIN_HAND_PRESENCE_CONFIDENCE,
+        min_tracking_confidence: float = config.MIN_TRACKING_CONFIDENCE,
+    ) -> None:
+        """Initialize the MediaPipe ``HandLandmarker`` in ``VIDEO`` mode.
+
+        Args:
+            model_path: Path to ``hand_landmarker.task`` (auto-downloaded if absent).
+            num_hands: Maximum number of hands to track (default 2).
+            min_detection_confidence: Palm detection threshold.
+            min_presence_confidence: Hand presence threshold.
+            min_tracking_confidence: Landmark tracking threshold.
+        """
+        resolved_model = ensure_model(model_path=model_path)
+        options = HandLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=str(resolved_model)),
+            running_mode=RunningMode.VIDEO,
+            num_hands=num_hands,
+            min_hand_detection_confidence=min_detection_confidence,
+            min_hand_presence_confidence=min_presence_confidence,
+            min_tracking_confidence=min_tracking_confidence,
+        )
+        self._landmarker = HandLandmarker.create_from_options(options)
+        self._last_timestamp_ms: int = -1
+
+    def detect(self, frame_bgr: np.ndarray, timestamp_ms: int) -> list[HandResult]:
+        """Run hand landmark detection on an already-mirrored BGR frame.
+
+        Note:
+            Frames must be horizontally mirrored **before** calling this method.
+            MediaPipe assumes mirrored selfie input when labeling handedness, so
+            the returned ``"Left"`` / ``"Right"`` labels match the user's real
+            hands without swapping.
+
+        Args:
+            frame_bgr: Mirrored BGR image from OpenCV.
+            timestamp_ms: Monotonic timestamp in milliseconds.
+
+        Returns:
+            List of 0 to ``num_hands`` plain ``HandResult`` objects.
+        """
+        if timestamp_ms <= self._last_timestamp_ms:
+            timestamp_ms = self._last_timestamp_ms + 1
+        self._last_timestamp_ms = timestamp_ms
+
+        frame_rgb = np.ascontiguousarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
+        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
+        raw = self._landmarker.detect_for_video(mp_image, timestamp_ms)
+
+        if not raw.hand_landmarks:
+            return []
+
+        results: list[HandResult] = []
+        world_sets = raw.hand_world_landmarks or []
+        handedness_sets = raw.handedness or []
+
+        for idx, norm_landmarks in enumerate(raw.hand_landmarks):
+            landmarks: list[Point3D] = [
+                (float(lm.x), float(lm.y), float(lm.z)) for lm in norm_landmarks
+            ]
+            if idx < len(world_sets) and world_sets[idx]:
+                world_landmarks: list[Point3D] = [
+                    (float(lm.x), float(lm.y), float(lm.z)) for lm in world_sets[idx]
+                ]
+            else:
+                world_landmarks = list(landmarks)
+
+            if idx < len(handedness_sets) and handedness_sets[idx]:
+                category = handedness_sets[idx][0]
+                label = str(category.category_name)
+                score = float(category.score)
+            else:
+                label = config.HAND_LABELS[idx % len(config.HAND_LABELS)]
+                score = 0.0
+
+            results.append(
+                HandResult(
+                    handedness=label,
+                    score=score,
+                    landmarks=landmarks,
+                    world_landmarks=world_landmarks,
+                )
+            )
+
+        return _resolve_duplicate_handedness(results)
+
+    def close(self) -> None:
+        """Release MediaPipe landmarker resources."""
+        if self._landmarker is not None:
+            self._landmarker.close()
+
+    def __enter__(self) -> "HandTracker":
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        self.close()
