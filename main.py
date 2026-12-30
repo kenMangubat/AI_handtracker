@@ -5,6 +5,7 @@ Orchestrator (Layer 1): wires ``camera``, ``hand_tracker``, ``finger_logic``,
 keyboard controls, FPS tracking, and guaranteed resource cleanup.
 """
 
+import ctypes
 import sys
 import time
 
@@ -16,6 +17,22 @@ from finger_counter.datatypes import AppState
 from finger_counter.hand_tracker import HandTracker, ModelDownloadError
 from finger_counter.smoothing import HandSmoother, HoldTracker
 from finger_counter.sound import TonePlayer
+
+
+def _enable_dpi_awareness() -> None:
+    """Prevent Windows DWM from blurry-upscaling the OpenCV window on HiDPI screens."""
+    if sys.platform != "win32":
+        return
+    try:
+        # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+        return
+    except Exception:
+        pass
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        pass
 
 
 def _read_key() -> int:
@@ -47,6 +64,7 @@ def main() -> int:
     Returns:
         Process exit code (``0`` on clean exit, ``1`` on fatal startup error).
     """
+    _enable_dpi_awareness()
     cv2.setNumThreads(config.OPENCV_THREADS)
     tracker: HandTracker | None = None
     camera: Camera | None = None
@@ -122,15 +140,34 @@ def main() -> int:
             if hold_event.triggered and not app_state.muted:
                 tones.play(total)
 
+            display_frame = frame
+            display_hands = hands
+            try:
+                rect = cv2.getWindowImageRect(config.WINDOW_NAME)
+            except Exception:
+                rect = None
+            if (
+                isinstance(rect, tuple)
+                and len(rect) == 4
+                and all(isinstance(v, int) for v in rect)
+            ):
+                _, _, win_w, win_h = rect
+                if win_w > 64 and win_h > 64 and (
+                    win_w != frame.shape[1] or win_h != frame.shape[0]
+                ):
+                    display_frame, display_hands = hud.fit_viewport(
+                        frame, hands, win_w, win_h
+                    )
+
             hud.draw(
-                frame=frame,
-                hands=hands,
+                frame=display_frame,
+                hands=display_hands,
                 states=smoothed_states,
                 total=total,
                 hold=hold_event,
                 app_state=app_state,
             )
-            cv2.imshow(config.WINDOW_NAME, frame)
+            cv2.imshow(config.WINDOW_NAME, display_frame)
 
             key = _read_key()
             _handle_key(key, app_state, tones)
