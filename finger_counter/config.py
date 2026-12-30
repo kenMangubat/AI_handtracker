@@ -8,9 +8,13 @@ bindings are defined here so no magic numbers exist in other modules.
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
-# Paths & Model
+# Paths, Assets & Model
 # ---------------------------------------------------------------------------
 PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent
+ASSETS_DIR: Path = PROJECT_ROOT / "assets"
+APP_ICON_PNG_PATH: Path = ASSETS_DIR / "app_icon.png"
+APP_ICON_ICO_PATH: Path = ASSETS_DIR / "app_icon.ico"
+APP_USER_MODEL_ID: str = "antigravity.camera.ai_finger_counter"
 MODEL_DIR: Path = PROJECT_ROOT / "models"
 MODEL_FILENAME: str = "hand_landmarker.task"
 MODEL_PATH: Path = MODEL_DIR / MODEL_FILENAME

@@ -24,6 +24,12 @@ def _enable_dpi_awareness() -> None:
     if sys.platform != "win32":
         return
     try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            config.APP_USER_MODEL_ID
+        )
+    except Exception:
+        pass
+    try:
         # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
         ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
         return
@@ -31,6 +37,57 @@ def _enable_dpi_awareness() -> None:
         pass
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        pass
+
+
+def _apply_window_icon(window_name: str) -> list[int]:
+    """Attach ``assets/app_icon.ico`` to the Win32 window title bar and taskbar."""
+    if sys.platform != "win32" or not config.APP_ICON_ICO_PATH.is_file():
+        return []
+    handles: list[int] = []
+    try:
+        user32 = ctypes.windll.user32
+        hwnd = user32.FindWindowW(None, window_name)
+        if not hwnd:
+            return []
+
+        image_icon = 1
+        lr_loadfromfile = 0x0010
+        wm_seticon = 0x0080
+        icon_small = 0
+        icon_big = 1
+        ico_str = str(config.APP_ICON_ICO_PATH)
+
+        sm_cxsmicon = user32.GetSystemMetrics(49) or 16
+        sm_cysmicon = user32.GetSystemMetrics(50) or 16
+        sm_cxicon = user32.GetSystemMetrics(11) or 32
+        sm_cyicon = user32.GetSystemMetrics(12) or 32
+
+        hicon_sm = user32.LoadImageW(
+            None, ico_str, image_icon, sm_cxsmicon, sm_cysmicon, lr_loadfromfile
+        )
+        hicon_lg = user32.LoadImageW(
+            None, ico_str, image_icon, sm_cxicon, sm_cyicon, lr_loadfromfile
+        )
+        if hicon_sm:
+            user32.SendMessageW(hwnd, wm_seticon, icon_small, hicon_sm)
+            handles.append(int(hicon_sm))
+        if hicon_lg:
+            user32.SendMessageW(hwnd, wm_seticon, icon_big, hicon_lg)
+            handles.append(int(hicon_lg))
+    except Exception:
+        pass
+    return handles
+
+
+def _destroy_icon_handles(handles: list[int]) -> None:
+    """Release Win32 HICON handles loaded at startup."""
+    if sys.platform != "win32" or not handles:
+        return
+    try:
+        for hicon in handles:
+            ctypes.windll.user32.DestroyIcon(hicon)
     except Exception:
         pass
 
@@ -95,11 +152,13 @@ def main() -> int:
     smoother = HandSmoother()
     hold_tracker = HoldTracker()
     app_state = AppState(sound_available=tones.available)
+    icon_handles: list[int] = []
 
     try:
         cv2.namedWindow(config.WINDOW_NAME, cv2.WINDOW_NORMAL)
         if camera.width > 0 and camera.height > 0:
             cv2.resizeWindow(config.WINDOW_NAME, camera.width, camera.height)
+        icon_handles = _apply_window_icon(config.WINDOW_NAME)
 
         start_time = time.monotonic()
         prev_time = None
@@ -189,6 +248,7 @@ def main() -> int:
         if tracker is not None:
             tracker.close()
         cv2.destroyAllWindows()
+        _destroy_icon_handles(icon_handles)
 
     return 0
 

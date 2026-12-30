@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/app_icon.png" alt="AI Finger Counter Icon" width="128" />
+</p>
+
 # ✋ AI Finger Counter
 
 A real-time finger counting app that uses your **laptop webcam** and AI hand tracking to count how many fingers you are holding up, **0–10 across both hands**. It draws a live hand skeleton over the video, shows which fingers are raised, and plays a **different musical tone** for each count when you hold it steady.
@@ -55,6 +59,7 @@ camera/
 │   ├── smoothing.py         # Flicker smoothing + 0.5 s hold detection
 │   ├── sound.py             # Non-blocking musical tone player
 │   └── hud.py               # Skeleton + counter drawing
+├── assets/                  # 3D app icon (.png and multi-size Windows .ico)
 ├── models/                  # MediaPipe model file (downloaded automatically, not committed)
 ├── tests/                   # Unit tests (pytest)
 ├── docs/
