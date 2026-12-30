@@ -103,3 +103,20 @@ def test_short_projected_segments_do_not_rescue_a_curl():
 def test_collapsed_landmarks_do_not_count_as_fingers():
     """Zero-length bones cannot establish extension."""
     assert evaluate(_hand([(0, 0)] * config.LANDMARK_COUNT)).count == 0
+
+
+@pytest.mark.parametrize("pip_bend,dip_bend", [(25, 0), (0, 35), (40, 0), (0, 50)])
+def test_outer_finger_tolerance(pip_bend, dip_bend):
+    """Only ring and pinky accept slight bends. Larger curls still fail."""
+    points = [(0.0, 0.0, 0.0)] * config.LANDMARK_COUNT
+    first = radians(pip_bend)
+    second = radians(pip_bend + dip_bend)
+    for base, joint, end, tip in config.FINGER_INDICES.values():
+        points[base] = (0, 2, 0)
+        points[joint] = (0, 3, 0)
+        points[end] = (sin(first), 3 + cos(first), 0)
+        points[tip] = (sin(first) + sin(second), 3 + cos(first) + cos(second), 0)
+    result = fingers_raised(points)
+    assert not result["Index"] and not result["Middle"]
+    expected = pip_bend <= 25 and dip_bend <= 35
+    assert result["Ring"] == result["Pinky"] == expected

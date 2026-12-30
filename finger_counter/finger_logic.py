@@ -1,15 +1,13 @@
 """Any-angle finger state logic.
 
-Pure logic module (Layer 3): depends only on ``numpy``, ``config``, and
+Pure logic module (Layer 3): depends only on the standard library, ``config``, and
 ``datatypes`` (no OpenCV or MediaPipe imports). Uses 3D joint angles and
 relative palm distances from metric world landmarks. The visible skeleton
 can recover clearly extended fingers when the depth estimate is unreliable.
 """
 
 from collections.abc import Sequence
-from math import dist
-
-import numpy as np
+from math import acos, degrees, dist, hypot
 
 from finger_counter import config
 from finger_counter.datatypes import FingerState, HandResult, Point3D
@@ -28,17 +26,16 @@ def angle(a: Point3D, b: Point3D, c: Point3D) -> float:
     A straight joint returns ``180.0`` degrees; a completely folded joint
     approaches ``0.0`` degrees. Returns ``0.0`` if either vector has zero length.
     """
-    ba = np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64)
-    bc = np.asarray(c, dtype=np.float64) - np.asarray(b, dtype=np.float64)
-
-    norm_ba = float(np.linalg.norm(ba))
-    norm_bc = float(np.linalg.norm(bc))
+    # These are always three scalars. Avoid allocating arrays for each joint.
+    ax, ay, az = a[0] - b[0], a[1] - b[1], a[2] - b[2]
+    cx, cy, cz = c[0] - b[0], c[1] - b[1], c[2] - b[2]
+    norm_ba = hypot(ax, ay, az)
+    norm_bc = hypot(cx, cy, cz)
     if norm_ba <= _EPSILON or norm_bc <= _EPSILON:
         return 0.0
 
-    cosine = float(np.dot(ba, bc) / (norm_ba * norm_bc))
-    cosine = float(np.clip(cosine, -1.0, 1.0))
-    return float(np.degrees(np.arccos(cosine)))
+    cosine = (ax * cx + ay * cy + az * cz) / (norm_ba * norm_bc)
+    return degrees(acos(min(max(cosine, -1.0), 1.0)))
 
 
 def _is_thumb_raised(world_landmarks: Sequence[Point3D]) -> bool:
@@ -68,18 +65,18 @@ def _is_thumb_raised(world_landmarks: Sequence[Point3D]) -> bool:
 
 def _is_finger_raised(
     world_landmarks: Sequence[Point3D],
-    indices: tuple[int, int, int, int],
+    name: str,
 ) -> bool:
     """Return ``True`` if a non-thumb finger is straight and extended from the wrist."""
-    mcp, pip, dip, tip = indices
+    mcp, pip, dip, tip = config.FINGER_INDICES[name]
     wrist = config.WRIST_INDEX
+    pip_limit, dip_limit = config.FINGER_ANGLE_OVERRIDES.get(
+        name, (config.FINGER_STRAIGHT_ANGLE, config.FINGER_STRAIGHT_ANGLE_DIP)
+    )
 
     pip_angle = angle(world_landmarks[mcp], world_landmarks[pip], world_landmarks[dip])
     dip_angle = angle(world_landmarks[pip], world_landmarks[dip], world_landmarks[tip])
-    is_straight = (
-        pip_angle > config.FINGER_STRAIGHT_ANGLE
-        and dip_angle > config.FINGER_STRAIGHT_ANGLE_DIP
-    )
+    is_straight = pip_angle > pip_limit and dip_angle > dip_limit
 
     wrist_to_tip = distance(world_landmarks[wrist], world_landmarks[tip])
     wrist_to_pip = distance(world_landmarks[wrist], world_landmarks[pip])
@@ -106,8 +103,8 @@ def fingers_raised(world_landmarks: Sequence[Point3D]) -> dict[str, bool]:
         )
 
     result: dict[str, bool] = {"Thumb": _is_thumb_raised(world_landmarks)}
-    for name, indices in config.FINGER_INDICES.items():
-        result[name] = _is_finger_raised(world_landmarks, indices)
+    for name in config.FINGER_INDICES:
+        result[name] = _is_finger_raised(world_landmarks, name)
     return result
 
 
@@ -152,7 +149,7 @@ def _recover_visible_fingers(hand: HandResult, raised: dict[str, bool]) -> None:
         raised[name] = (
             _is_thumb_raised(points)
             if name == "Thumb"
-            else _is_finger_raised(points, indices)
+            else _is_finger_raised(points, name)
         )
 
 

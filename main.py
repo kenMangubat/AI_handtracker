@@ -18,6 +18,13 @@ from finger_counter.smoothing import HandSmoother, HoldTracker
 from finger_counter.sound import TonePlayer
 
 
+def _read_key() -> int:
+    """Pump Win32 events without sleeping between webcam frames."""
+    if getattr(cv2, "currentUIFramework", lambda: "")() == "WIN32":
+        return cv2.pollKey() & 0xFF
+    return cv2.waitKey(1) & 0xFF
+
+
 def _handle_key(key: int, app_state: AppState, tones: TonePlayer) -> None:
     """Apply keyboard shortcuts to ``app_state`` (case-insensitive)."""
     if key == 255 or key < 0:
@@ -40,6 +47,7 @@ def main() -> int:
     Returns:
         Process exit code (``0`` on clean exit, ``1`` on fatal startup error).
     """
+    cv2.setNumThreads(config.OPENCV_THREADS)
     tracker: HandTracker | None = None
     camera: Camera | None = None
     tones: TonePlayer | None = None
@@ -76,7 +84,8 @@ def main() -> int:
             cv2.resizeWindow(config.WINDOW_NAME, camera.width, camera.height)
 
         start_time = time.monotonic()
-        prev_time = start_time
+        prev_time = None
+        frame_seconds = 0.0
         failed_reads = 0
 
         while app_state.running:
@@ -90,15 +99,13 @@ def main() -> int:
             failed_reads = 0
 
             now = time.monotonic()
-            dt = now - prev_time
+            # Average frame durations so fast frames don't mask occasional stalls.
+            if prev_time is not None and now > prev_time:
+                dt = now - prev_time
+                alpha = config.FPS_SMOOTHING_ALPHA if frame_seconds else 1.0
+                frame_seconds += alpha * (dt - frame_seconds)
+                app_state.fps = 1.0 / frame_seconds
             prev_time = now
-            if dt > 0.0:
-                inst_fps = 1.0 / dt
-                if app_state.fps <= 0.0:
-                    app_state.fps = inst_fps
-                else:
-                    alpha = config.FPS_SMOOTHING_ALPHA
-                    app_state.fps = (1.0 - alpha) * app_state.fps + alpha * inst_fps
 
             timestamp_ms = int((now - start_time) * 1000.0)
             hands = tracker.detect(frame, timestamp_ms)
@@ -125,7 +132,7 @@ def main() -> int:
             )
             cv2.imshow(config.WINDOW_NAME, frame)
 
-            key = cv2.waitKey(1) & 0xFF
+            key = _read_key()
             _handle_key(key, app_state, tones)
 
             # Detect window close via the OS title-bar X button

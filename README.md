@@ -102,6 +102,19 @@ python main.py
 
 On the first run, the app downloads the MediaPipe hand model (about 8 MB) into `models/`.
 
+### Guided accuracy check
+
+Close the main app and run `python -m tests.live_accuracy`. After a 10-second countdown, follow the hand prompts. “Nails” means the backs of your hands face the camera. Keep hands marked “hide” out of view.
+
+The check waits for the requested number of hands before measuring each pose. If your hands are in position but detection fails, press **Enter** to score the miss. **Space** pauses or resumes, **R** repeats the previous pose, and **Q** ends the session. The terminal shows count, hand-label and exact finger matches. No video or landmark files are saved.
+
+### Performance checks
+
+- `python -m tests.benchmark` measures geometry, smoothing and drawing with scripted two-hand poses at 640×480 and 1280×720. It runs without the webcam.
+- `python -m tests.benchmark --live` opens a muted preview. Follow the prompts to show zero, one and two hands. Each stage measures five seconds after detection and reports FPS, matching frames, CPU time per frame and processing times. Press **Q** or **Esc** to stop.
+
+The p95 column shows the time that 95% of frames finished within. CPU time can exceed elapsed time when several cores work on a frame.
+
 ---
 
 ## ⌨️ Controls

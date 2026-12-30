@@ -63,7 +63,7 @@ flowchart TD
 - Arrows only point **downward**. A lower layer never imports a higher one.
 - **Layer 3 is pure.** It doesn't import `cv2`, `mediapipe`, `sounddevice` or touch the camera, and only uses the Python stdlib, `numpy`, `config` and `datatypes`. This lets it be tested with fake landmark data.
 - **Only `hand_tracker.py` imports `mediapipe`.** It converts MediaPipe results into plain dataclasses right away.
-- **Only `camera.py` and `hud.py` use `cv2`**. `main.py` also uses it for `imshow`, `waitKey` and window checks.
+- OpenCV handles camera capture, RGB conversion in the tracker, HUD drawing and window management. `main.py` sets the OpenCV thread count and uses `pollKey` on the native Win32 backend with `waitKey(1)` elsewhere.
 
 ---
 
@@ -74,7 +74,7 @@ flowchart TD
 | `main.py` | 1 | Main loop, `AppState`, key handling, FPS, startup and shutdown | `main()` | everything below |
 | `camera.py` | 2 | `cv2.VideoCapture` | `Camera(index, width, height)`, `.read() -> np.ndarray \| None` (mirrored BGR), `.release()` | cv2, config |
 | `hand_tracker.py` | 2 | MediaPipe `HandLandmarker`, model file | `ensure_model() -> Path`, `HandTracker()`, `.detect(frame_bgr, timestamp_ms) -> list[HandResult]`, `.close()` | mediapipe, cv2*, config, datatypes |
-| `finger_logic.py` | 3 | Geometry rules | `angle(a, b, c) -> float`, `fingers_raised(world_lm) -> dict[str, bool]`, `evaluate(hand: HandResult) -> FingerState` | numpy, config, datatypes |
+| `finger_logic.py` | 3 | Geometry rules | `angle(a, b, c) -> float`, `fingers_raised(world_lm) -> dict[str, bool]`, `evaluate(hand: HandResult) -> FingerState` | math, config, datatypes |
 | `smoothing.py` | 3 | Frame history, display grace, hold timer | `HandSmoother.update(states, *, now=None) -> dict[str, FingerState]`, `HoldTracker.update(total, hands_visible, now, *, tracking_gap=False) -> HoldEvent` | config, datatypes |
 | `sound.py` | 2 | Audio buffers + backend | `TonePlayer()`, `.play(count)`, `.available: bool` | numpy, sounddevice / winsound, config |
 | `hud.py` | 2 | All drawing | `draw(frame, hands, states, total, hold, app_state) -> None` (draws in place) | cv2, numpy, Pillow (optional), config, datatypes |
@@ -163,10 +163,12 @@ sequenceDiagram
         M->>A: play(total) (returns immediately)
     end
     M->>H: draw(frame, hands, states, total, event, app_state)
-    M->>M: imshow + waitKey(1) + update AppState
+    M->>M: imshow + pump window events + update AppState
 ```
 
-**Timing budget** (target ≥ 20 FPS, so ≤ 50 ms per frame): camera read ~5–15 ms, MediaPipe ~15–30 ms on CPU, logic + smoothing < 1 ms, drawing ~2–5 ms. Audio adds **0 ms** to the loop because it plays asynchronously.
+**Timing budget** (target ≥ 20 FPS, so ≤ 50 ms per frame): camera read ~5–15 ms, MediaPipe ~15–30 ms on CPU, logic + smoothing < 1 ms, drawing ~2–5 ms. Audio plays asynchronously. The displayed FPS is the reciprocal of the exponentially smoothed frame duration. The first frame establishes a timestamp.
+
+The HUD caches the counter header and two hand rows separately. Each uses a slice of the same background, and the renderer rounds shared edges once per scale to avoid seams. Caches contain rendered artwork only.
 
 ---
 
@@ -217,7 +219,7 @@ stateDiagram-v2
 
 | Thread | What runs there |
 | ------ | --------------- |
-| **Main thread** | Everything: capture, inference (`detect_for_video` is synchronous), logic, drawing, `imshow`, key handling |
+| **Main thread** | Capture, synchronous inference, logic, drawing, `imshow` and keyboard handling. `OPENCV_THREADS` limits OpenCV's internal parallelism independently of MediaPipe. |
 | **Audio thread** (owned by the backend) | `sounddevice.play()` streams in PortAudio's own callback thread. The `winsound.Beep` fallback runs in a `daemon=True` thread started by `TonePlayer` |
 
 - No locks are needed. The main thread only *starts* playback and never waits for it.
@@ -277,10 +279,13 @@ config.py
 
 ## 10. Testing Strategy
 
+Run `python -m tests.benchmark` for scripted two-hand workloads or append `--live` for the guided camera benchmark. Live timings include preview drawing and event handling. Each stage begins after the target number of hands is detected continuously, then includes subsequent misses in the measurements.
+
 | Level | Target | How |
 | ----- | ------ | --- |
 | Unit | `finger_logic` | Build synthetic 21-point hands (open, fist, single finger), then **rotate them** (90°, 180°, arbitrary 3D) and check that the results don't change |
 | Unit | `smoothing` | Feed scripted sequences and inject `now` timestamps (don't sleep) to test hold, fire-once, re-arm and Idle |
+| Guided | Webcam accuracy | `python -m tests.live_accuracy` runs the production camera, tracker, finger logic and smoother with prompts for both sides and four views. It prints aggregate results without saving frames or landmarks. |
 | Manual | Full app | Run `python main.py` and check every count 0–10, with both hands at several angles and under different lighting |
 
 I/O modules (`camera`, `hand_tracker`, `sound`, `hud`) are checked manually. Their logic is kept thin on purpose.

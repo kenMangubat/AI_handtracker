@@ -137,7 +137,7 @@ Wrist = 0.
 
 ### Index, Middle, Ring, Pinky
 A finger is **raised** when **both** of these are true:
-1. **Straight:** `angle(MCP, PIP, DIP) > FINGER_STRAIGHT_ANGLE` (default 160°) **and** `angle(PIP, DIP, TIP) > FINGER_STRAIGHT_ANGLE_DIP` (default 150°).
+1. **Straight:** Both `angle(MCP, PIP, DIP)` and `angle(PIP, DIP, TIP)` must exceed their limits. Index and middle use `FINGER_STRAIGHT_ANGLE` (160°) and `FINGER_STRAIGHT_ANGLE_DIP` (150°). Ring and pinky use `FINGER_ANGLE_OVERRIDES` (150° and 140°). These limits apply to both 3D and projected tests.
 2. **Extended away from palm:** `dist(WRIST, TIP) > dist(WRIST, PIP) * FINGER_EXTEND_RATIO` (default 1.1).
 
 ### Thumb

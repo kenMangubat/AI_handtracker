@@ -29,6 +29,10 @@ FRAME_HEIGHT: int = 720
 CAMERA_READ_MAX_RETRIES: int = 10
 WINDOW_NAME: str = "AI Finger Counter"
 FPS_SMOOTHING_ALPHA: float = 0.15
+# Small frame conversions compete with MediaPipe when OpenCV uses all cores.
+OPENCV_THREADS: int = 1
+BENCHMARK_STAGE_SECONDS = 5.0
+BENCHMARK_WAIT_SECONDS = 35.0
 
 # ---------------------------------------------------------------------------
 # MediaPipe Hand Landmarker
@@ -71,6 +75,11 @@ FINGERTIP_INDICES: dict[str, int] = {
 # Non-thumb finger thresholds (degrees and distance ratios)
 FINGER_STRAIGHT_ANGLE: float = 160.0
 FINGER_STRAIGHT_ANGLE_DIP: float = 150.0
+# PIP and DIP limits for fingers that showed slight bends in tilted poses.
+FINGER_ANGLE_OVERRIDES: dict[str, tuple[float, float]] = {
+    "Ring": (150.0, 140.0),
+    "Pinky": (150.0, 140.0),
+}
 FINGER_EXTEND_RATIO: float = 1.1
 
 # Thumb thresholds (degrees and distance ratios)
@@ -95,6 +104,19 @@ TRACKING_GRACE_SECONDS: float = 0.12
 # Reject isolated label flips only for nearby, unambiguous palm matches.
 LABEL_MATCH_PALM_FRACTION: float = 0.5
 HOLD_SECONDS: float = 0.5
+
+# Guided manual check only (python -m tests.live_accuracy).
+CHECK_PREP_SECONDS = 2.0
+CHECK_COUNTDOWN_SECONDS = 10
+CHECK_ACQUIRE_SECONDS = 0.4
+CHECK_HOLD_SECONDS = 0.85
+CHECK_IDLE_SECONDS = 120
+CHECK_WIDTH = 960
+CHECK_HEADER_HEIGHT = 150
+CHECK_FOOTER_HEIGHT = 52
+CHECK_START = ord(" ")
+CHECK_RETRY = ord("r")
+CHECK_FORCE = 13  # Enter measures a failed detection too
 
 # ---------------------------------------------------------------------------
 # Sound / Musical Tones (C-major scale: C4 -> F5 for counts 0 -> 10)

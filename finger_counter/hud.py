@@ -133,8 +133,17 @@ def _surface(width: int, height: int, radius: int) -> Any:
 class _Panel:
     """Draw in logical pixels, then antialias the finished overlay once."""
 
-    def __init__(self, width: int, height: int, radius: int) -> None:
-        self.image = _surface(width, height, radius).copy()
+    def __init__(
+        self, width: int, height: int, radius: int,
+        *, band: tuple[int, int] | None = None,
+    ) -> None:
+        surface = _surface(width, height, radius)
+        self.top, self.bottom = band or (0, height)
+        if band is None:
+            self.image = surface.copy()
+        else:
+            # Crop the original gradient so bands share the same border and shading.
+            self.image = surface.crop((0, self.top * _S, width * _S, self.bottom * _S))
         self.pen = ImageDraw.Draw(self.image)
 
     def box(
@@ -163,7 +172,9 @@ class _Panel:
 
     def patch(self, scale: float) -> _Patch:
         # Premultiply before shrinking to keep rounded corners free of dark fringes.
-        size = tuple(max(1, round(v * scale / _S)) for v in self.image.size)
+        # Round shared edges, not individual heights, at fractional display scales.
+        height = round(self.bottom * scale) - round(self.top * scale)
+        size = (max(1, round(self.image.width * scale / _S)), max(1, height))
         rgba = cv2.resize(
             np.asarray(self.image.convert("RGBa")), size, interpolation=cv2.INTER_AREA
         )
@@ -420,15 +431,20 @@ def _hand_row(
                    bold=True, align="center")
 
 
-@lru_cache(maxsize=8)
-def _counter_card(
-    scale: float, rows: tuple[tuple[str, ...] | None, ...], total: int,
+# Split in the blank space between rows. Each part can now be reused
+# independently of the fingers on the other hand or the hold timer.
+_HEADER_END = config.HAND_ROW_Y - config.HAND_ROW_STEP // 2
+
+
+@lru_cache(maxsize=24)
+def _counter_header(
+    scale: float, count: int, total: int,
     held: bool, muted: bool, audio: bool,
 ) -> _Patch:
-    panel = _Panel(config.PANEL_WIDTH, config.PANEL_HEIGHT, config.PANEL_RADIUS)
+    panel = _Panel(config.PANEL_WIDTH, config.PANEL_HEIGHT, config.PANEL_RADIUS,
+                   band=(0, _HEADER_END))
     pad = config.PANEL_PADDING
     y = config.HEADER_CENTER_Y
-    count = sum(row is not None for row in rows)
     accent = config.COLOR_HOLD_TRIGGERED if held else config.COLOR_TEXT
     panel.text(config.HEADER_TEXT_X / 2, y,
                str(total) if count else "\u2013", config.FONT_TOTAL,
@@ -447,8 +463,17 @@ def _counter_card(
     panel.box(pad, config.HOLD_BAR_Y, config.PANEL_WIDTH - 2 * pad,
               config.HOLD_BAR_HEIGHT, config.HOLD_BAR_HEIGHT / 2,
               config.COLOR_HOLD_TRIGGERED if held else config.COLOR_HOLD_BG)
-    for i, (label, raised) in enumerate(zip(config.HAND_LABELS, rows)):
-        _hand_row(panel, config.HAND_ROW_Y + i * config.HAND_ROW_STEP, label, raised)
+    return panel.patch(scale)
+
+
+@lru_cache(maxsize=32)
+def _counter_row(scale: float, label: str, raised: tuple[str, ...] | None) -> _Patch:
+    index = config.HAND_LABELS.index(label)
+    top = _HEADER_END + index * config.HAND_ROW_STEP
+    bottom = top + config.HAND_ROW_STEP if index == 0 else config.PANEL_HEIGHT
+    panel = _Panel(config.PANEL_WIDTH, config.PANEL_HEIGHT, config.PANEL_RADIUS,
+                   band=(top, bottom))
+    _hand_row(panel, config.HAND_ROW_STEP // 2, label, raised)
     return panel.patch(scale)
 
 
@@ -459,15 +484,17 @@ def _draw_counter_card_pil(
     """Overlay live hold progress without rerendering the entire panel."""
     scale = _scale(frame)
     margin = round(config.PANEL_MARGIN * scale)
-    rows = tuple(
-        tuple(states[label].raised_names) if label in states else None
-        for label in config.HAND_LABELS
-    )
     held = bool(states) and (hold.triggered or hold.progress >= 1.0)
-    card = _counter_card(
-        scale, rows, total, held, app_state.muted, app_state.sound_available
+    header = _counter_header(
+        scale, len(states), total, held, app_state.muted, app_state.sound_available
     )
-    _place(frame, card, margin, margin)
+    _place(frame, header, margin, margin)
+    row_y = margin + header[0].shape[0]
+    for label in config.HAND_LABELS:
+        raised = tuple(states[label].raised_names) if label in states else None
+        row = _counter_row(scale, label, raised)
+        _place(frame, row, margin, row_y)
+        row_y += row[0].shape[0]
 
     progress = max(0.0, min(hold.progress, 1.0))
     if not states or not progress or held:
