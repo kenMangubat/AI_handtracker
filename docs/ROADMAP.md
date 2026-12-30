@@ -1,11 +1,12 @@
 # Roadmap and Progress
 
 Build the project **in this order**. After finishing a step, tick its box and add a short note under **Changelog**.
-Specification: [PROJECT_SPEC.md](PROJECT_SPEC.md) · Agent rules: [../AGENTS.md](../AGENTS.md)
+Specification: [PROJECT_SPEC.md](PROJECT_SPEC.md) · Architecture: [ARCHITECTURE.md](ARCHITECTURE.md) · Agent rules: [../AGENTS.md](../AGENTS.md)
 
 ## Phase 0: Planning
 - [x] Define requirements with the user
 - [x] Create folder structure, README, AGENTS.md, spec and roadmap
+- [x] Write architecture document (layers, data contracts, sequence, state machine, threading)
 
 ## Phase 1: Environment
 - [ ] Install Python 3.10–3.12 (64-bit) and create `.venv`
@@ -14,6 +15,7 @@ Specification: [PROJECT_SPEC.md](PROJECT_SPEC.md) · Agent rules: [../AGENTS.md]
 
 ## Phase 2: Core Modules
 - [ ] `config.py`: all constants (camera, model, thresholds, smoothing, hold, notes, colors, keys)
+- [ ] `datatypes.py`: `HandResult`, `FingerState`, `HoldEvent`, `AppState`
 - [ ] `camera.py`: open, read mirrored frame, release, error handling
 - [ ] `hand_tracker.py`: model auto-download, HandLandmarker (VIDEO mode, 2 hands), return `HandResult` list
 - [ ] `finger_logic.py`: any-angle finger rules, `FingerState`
@@ -39,3 +41,4 @@ Specification: [PROJECT_SPEC.md](PROJECT_SPEC.md) · Agent rules: [../AGENTS.md]
 
 ## Changelog
 - **2026-12-30**: Project planned. Structure and documentation created.
+- **2026-12-30**: Added `docs/ARCHITECTURE.md` and the `datatypes.py` module for shared dataclasses.

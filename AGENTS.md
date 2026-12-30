@@ -8,8 +8,11 @@ This file tells any AI agent (Antigravity, Copilot, Cursor, Claude, Codex, Gemin
 
 **AI Finger Counter** is a Python desktop app. It opens the user's **laptop webcam**, detects **up to 2 hands** with **Google MediaPipe Hand Landmarker**, counts the raised fingers (**0–10 total**) at **any hand angle**, and shows a mirrored live view with a **hand skeleton overlay** and a **counter HUD** (total, per-hand counts and raised finger names). When the smoothed total stays steady for **~0.5 s**, it plays a **unique musical tone** for that count (0–10). Keyboard shortcuts toggle the skeleton (`s`), mute sound (`m`) and quit (`q`/`Esc`).
 
-The full specification is in **[docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md)**, and it is the source of truth.
-Build order and progress are tracked in **[docs/ROADMAP.md](docs/ROADMAP.md)**.
+| Document | Read it for |
+| -------- | ----------- |
+| **[docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md)** | **What** the app must do (source of truth for behavior) |
+| **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | **How** it is built: layers, data flow, data contracts, threading, state machines, where changes go |
+| **[docs/ROADMAP.md](docs/ROADMAP.md)** | Build order and current progress |
 
 ---
 
@@ -40,6 +43,7 @@ camera/
 ├── finger_counter/
 │   ├── __init__.py
 │   ├── config.py            # ALL constants and tunables. No magic numbers elsewhere.
+│   ├── datatypes.py         # Shared dataclasses (HandResult, FingerState, HoldEvent, AppState). Stdlib only.
 │   ├── camera.py            # Open webcam, read + mirror frames, release
 │   ├── hand_tracker.py      # MediaPipe HandLandmarker wrapper, model auto-download, returns plain data
 │   ├── finger_logic.py      # Pure functions: landmarks → which fingers are raised (NO cv2/mediapipe imports)
@@ -50,19 +54,24 @@ camera/
 ├── tests/                   # pytest unit tests for finger_logic and smoothing
 └── docs/
     ├── PROJECT_SPEC.md
+    ├── ARCHITECTURE.md
     └── ROADMAP.md
 ```
 
 ### Dependency direction (keep it one-way)
 
 ```
-main.py → camera, hand_tracker, finger_logic, smoothing, sound, hud, config
-hud.py → config
-hand_tracker.py → config
-finger_logic.py → config            (pure Python/numpy only)
-smoothing.py → config               (pure Python only)
+main.py → camera, hand_tracker, finger_logic, smoothing, sound, hud, config, datatypes
+hud.py → config, datatypes
+hand_tracker.py → config, datatypes
+finger_logic.py → config, datatypes (pure Python/numpy only)
+smoothing.py → config, datatypes    (pure Python only)
 sound.py → config
+camera.py → config
+config.py, datatypes.py → nothing (stdlib only)
 ```
+
+Modules never call each other directly. `main.py` passes data between them. Diagrams are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 `finger_logic.py` and `smoothing.py` **must stay pure** (no OpenCV, no MediaPipe, no camera) so they can be unit-tested with synthetic landmark data.
 
@@ -72,7 +81,7 @@ sound.py → config
 
 1. **Configuration:** every threshold, color, size, key binding, note frequency and timing lives in `config.py`.
 2. **Type hints + docstrings** on all public functions and classes.
-3. **Data passing:** use small `@dataclass`es (e.g. `HandResult`, `FingerState`) instead of passing raw MediaPipe objects between modules. Only `hand_tracker.py` touches MediaPipe types.
+3. **Data passing:** use the shared `@dataclass`es in `datatypes.py` (`HandResult`, `FingerState`, `HoldEvent`, `AppState`) instead of passing raw MediaPipe objects between modules. Only `hand_tracker.py` touches MediaPipe types.
 4. **Never block the video loop.** Sound must play asynchronously, and model download happens once before the loop starts.
 5. **Mirroring and handedness:** flip the frame **before** inference. MediaPipe assumes mirrored (selfie) input when it labels handedness, so after flipping, its `Left`/`Right` labels match the user's real hands. **Do not swap the labels.**
 6. **Use the MediaPipe Tasks API** (`mediapipe.tasks.python.vision.HandLandmarker`). Do **not** use the legacy `mp.solutions.hands` API, because recent MediaPipe releases no longer ship it.
@@ -98,11 +107,12 @@ See **docs/PROJECT_SPEC.md § Finger Detection Algorithm** for the exact countin
 
 ## 6. Workflow for Agents
 
-1. Read `docs/PROJECT_SPEC.md` and `docs/ROADMAP.md`.
+1. Read `docs/PROJECT_SPEC.md`, `docs/ARCHITECTURE.md` and `docs/ROADMAP.md`.
 2. Pick the next unchecked item in the roadmap and implement **only that scope**.
 3. Run the tests (`pytest`) and, where possible, run the app (`python main.py`).
 4. Tick the item in `docs/ROADMAP.md` and add a short note.
 5. If a change contradicts §2 (Agreed Design Decisions), **ask the user first**.
+6. If you change module responsibilities, data contracts or dependencies, update `docs/ARCHITECTURE.md` in the same change.
 
 ## 7. Commands
 

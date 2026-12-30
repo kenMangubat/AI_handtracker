@@ -36,6 +36,8 @@ Everything runs **locally on your CPU**. No GPU, no cloud API, no internet neede
 Webcam → Mirror → MediaPipe (21 landmarks × 2 hands) → Finger logic → Smoothing → HUD + Tones
 ```
 
+For the full system design with diagrams, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ---
 
 ## 📁 Project Structure
@@ -46,6 +48,7 @@ camera/
 ├── finger_counter/          # Application package
 │   ├── __init__.py
 │   ├── config.py            # All tunable settings (camera, thresholds, notes, colors, keys)
+│   ├── datatypes.py         # Shared data classes passed between modules
 │   ├── camera.py            # Webcam capture + mirroring
 │   ├── hand_tracker.py      # MediaPipe Hand Landmarker wrapper (+ model auto-download)
 │   ├── finger_logic.py      # Any-angle "is this finger raised?" logic
@@ -56,6 +59,7 @@ camera/
 ├── tests/                   # Unit tests (pytest)
 ├── docs/
 │   ├── PROJECT_SPEC.md      # Full functional + technical specification
+│   ├── ARCHITECTURE.md      # System design: layers, data flow, diagrams
 │   └── ROADMAP.md           # Build plan and progress checklist
 ├── AGENTS.md                # Instructions for AI coding assistants
 ├── requirements.txt
@@ -145,7 +149,7 @@ You can change the notes in `finger_counter/config.py`.
 
 ## 🤝 Contributing
 
-Pull requests are welcome. Please read [AGENTS.md](AGENTS.md) and [docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md) first so changes stay consistent with the design.
+Pull requests are welcome. Please read [AGENTS.md](AGENTS.md), [docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first so changes stay consistent with the design.
 
 ## 📄 License
 

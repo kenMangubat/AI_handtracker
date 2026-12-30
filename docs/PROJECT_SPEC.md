@@ -1,6 +1,7 @@
 # Project Specification: AI Finger Counter
 
 > This document is the source of truth for **what** the app does and **how** it should work.
+> System design (modules, data flow, diagrams) is in [ARCHITECTURE.md](ARCHITECTURE.md).
 > Coding rules for AI agents are in [../AGENTS.md](../AGENTS.md).
 
 ---
