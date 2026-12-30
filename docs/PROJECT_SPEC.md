@@ -36,8 +36,10 @@ Use the laptop webcam and AI hand tracking to count raised fingers in real time 
       handedness: str                                   # "Left" or "Right" (user's real hand)
       score: float                                      # handedness confidence
       landmarks: list[tuple[float, float, float]]       # 21 normalized image coords (x, y in 0..1, z)
-      world_landmarks: list[tuple[float, float, float]] # 21 metric 3D coords (for angle math)
+      world_landmarks: list[tuple[float, float, float]] # 21 metric 3D coords, or [] when missing
+      image_aspect_ratio: float = 1.0                   # actual frame width / height
   ```
+- The camera mirrors the image once. The tracker corrects reversed classifications with `SWAP_HANDEDNESS` (enabled for this setup) before resolving duplicate labels. Hand identity is independent of screen position.
 - If the model file `models/hand_landmarker.task` is missing, download it once before the loop starts.
 
 ### FR-3: Finger Counting (any angle)
@@ -114,7 +116,7 @@ Closing the window with the X button should also quit.
 
 ## 4. Finger Detection Algorithm
 
-All math uses **world landmarks** (3D, metric), so the result doesn't depend on hand rotation or distance from the camera.
+Start with **world landmarks** (3D, metric). When a finger fails the 3D test or metric data is missing, check its visible extension using the recovery rules below. Neither check depends on which direction is up on the screen.
 
 **Landmark indices**
 
@@ -139,6 +141,11 @@ A finger is **raised** when **both** of these are true:
 The thumb bends sideways, so it needs separate rules. It is **raised** when **both** of these are true:
 1. **Straight:** `angle(CMC, MCP, IP) > THUMB_STRAIGHT_ANGLE` (default 150°) **and** `angle(MCP, IP, TIP) > THUMB_STRAIGHT_ANGLE_IP` (default 150°).
 2. **Away from palm:** `dist(THUMB_TIP, INDEX_MCP(5)) > dist(THUMB_IP(3), INDEX_MCP(5)) * THUMB_EXTEND_RATIO` (default 1.2) **and** `dist(THUMB_TIP, PINKY_MCP(17)) > dist(INDEX_MCP(5), PINKY_MCP(17)) * THUMB_PALM_RATIO` (default 1.0).
+
+### Recovery from visible joints
+Use `(x * image_aspect_ratio, y, 0)` so both image axes use the same scale. Define palm size as the larger of wrist-to-middle MCP distance and index-to-pinky MCP distance. Skip recovery if the palm has no size or twice the area of the wrist/index MCP/pinky MCP triangle divided by palm size squared is below `PROJECTED_PALM_MIN_AREA`.
+
+For each missed finger, require both base-to-tip and next-joint-to-tip distances to reach the configured fractions of palm size (`PROJECTED_FINGER_MIN_REACH` and `PROJECTED_OUTER_MIN_REACH`). Use CMC and MCP for the thumb, MCP and PIP for other fingers. Then apply the same straightness and extension tests to the projected points. Keep positive 3D results even when the projection is foreshortened.
 
 All thresholds are in `config.py` and should be tuned with real testing. Write these as **pure functions** in `finger_logic.py`, for example:
 

@@ -28,6 +28,7 @@ FRAME_WIDTH: int = 1280
 FRAME_HEIGHT: int = 720
 CAMERA_READ_MAX_RETRIES: int = 10
 WINDOW_NAME: str = "AI Finger Counter"
+FPS_SMOOTHING_ALPHA: float = 0.15
 
 # ---------------------------------------------------------------------------
 # MediaPipe Hand Landmarker
@@ -36,6 +37,8 @@ NUM_HANDS: int = 2
 MIN_HAND_DETECTION_CONFIDENCE: float = 0.6
 MIN_HAND_PRESENCE_CONFIDENCE: float = 0.6
 MIN_TRACKING_CONFIDENCE: float = 0.5
+# This camera/model pair reports the opposite hand on the mirrored frame.
+SWAP_HANDEDNESS: bool = True
 
 # ---------------------------------------------------------------------------
 # Hand Landmarks & Finger Detection Thresholds (3D world landmarks)
@@ -46,6 +49,7 @@ FINGER_NAMES: tuple[str, ...] = ("Thumb", "Index", "Middle", "Ring", "Pinky")
 
 WRIST_INDEX: int = 0
 INDEX_MCP_INDEX: int = 5
+MIDDLE_MCP_INDEX: int = 9
 PINKY_MCP_INDEX: int = 17
 
 # (CMC/MCP, MCP/PIP, IP/DIP, TIP)
@@ -74,6 +78,13 @@ THUMB_STRAIGHT_ANGLE: float = 150.0
 THUMB_STRAIGHT_ANGLE_IP: float = 150.0
 THUMB_EXTEND_RATIO: float = 1.2
 THUMB_PALM_RATIO: float = 1.0
+
+# Guard against edge-on views using twice the wrist/index/pinky triangle
+# area divided by the square of the longer palm dimension.
+PROJECTED_PALM_MIN_AREA: float = 0.25
+# Require reach from both the base and the next joint, relative to palm size.
+PROJECTED_FINGER_MIN_REACH: float = 0.55
+PROJECTED_OUTER_MIN_REACH: float = 0.28
 
 # ---------------------------------------------------------------------------
 # Smoothing & Hold-to-Trigger
@@ -116,38 +127,91 @@ TONE_FADE_SECONDS: float = 0.01
 TONE_VOLUME: float = 0.35
 
 # ---------------------------------------------------------------------------
-# HUD Colors (BGR), Typography & Layout
+# HUD colors (BGR, shared by the camera overlay and the Pillow panels)
 # ---------------------------------------------------------------------------
-COLOR_LEFT_HAND: tuple[int, int, int] = (255, 190, 60)       # Cyan-blue
-COLOR_RIGHT_HAND: tuple[int, int, int] = (90, 220, 120)      # Mint green
-COLOR_RAISED_TIP: tuple[int, int, int] = (0, 225, 255)       # Bright gold
-COLOR_JOINT: tuple[int, int, int] = (240, 240, 240)          # Near white
-COLOR_TEXT: tuple[int, int, int] = (255, 255, 255)           # White
-COLOR_TEXT_MUTED: tuple[int, int, int] = (175, 175, 175)     # Light gray
-COLOR_PANEL_BG: tuple[int, int, int] = (24, 24, 24)          # Dark charcoal
-COLOR_PANEL_BORDER: tuple[int, int, int] = (75, 75, 75)      # Subtle border
-COLOR_HOLD_BG: tuple[int, int, int] = (70, 70, 70)           # Bar track
-COLOR_HOLD_FILL: tuple[int, int, int] = (0, 200, 255)        # Amber fill
-COLOR_HOLD_TRIGGERED: tuple[int, int, int] = (90, 255, 130)  # Green flash
+COLOR_LEFT_HAND = (255, 210, 104)
+COLOR_RIGHT_HAND = (255, 169, 197)
+COLOR_RAISED_TIP = (61, 200, 255)
+COLOR_JOINT = (248, 250, 252)
+COLOR_TEXT = (255, 249, 246)
+COLOR_TEXT_SECONDARY = (223, 212, 205)
+COLOR_TEXT_MUTED = (189, 173, 162)
+COLOR_PANEL_BG = (27, 20, 15)
+COLOR_PANEL_TOP = (42, 32, 24)
+COLOR_PANEL_BORDER = (84, 71, 60)
+COLOR_SURFACE = (59, 48, 39)
+COLOR_HOLD_BG = (73, 60, 50)
+COLOR_HOLD_FILL = (255, 218, 140)
+COLOR_HOLD_TRIGGERED = (199, 242, 112)
+COLOR_STATUS_ON = COLOR_HOLD_TRIGGERED
+COLOR_STATUS_MUTED = (119, 199, 255)
+COLOR_STATUS_ERROR = (155, 147, 255)
 
-PANEL_ALPHA: float = 0.68
-PANEL_MARGIN: int = 16
-PANEL_PADDING: int = 14
-PANEL_MIN_WIDTH: int = 430
-PANEL_HEIGHT: int = 136
-HOLD_BAR_HEIGHT: int = 10
-HOLD_FLASH_SECONDS: float = 0.35
-STATUS_BAR_HEIGHT: int = 34
+# HUD sizes in logical pixels at 720p. Panels are cached at output resolution.
+HUD_REFERENCE_HEIGHT = 720
+HUD_MIN_SCALE = 0.82
+HUD_MAX_SCALE = 2.0
+HUD_SUPERSAMPLE = 3
+PANEL_ALPHA = 0.94
+PANEL_MARGIN = 18
+PANEL_PADDING = 18
+PANEL_WIDTH = 434
+PANEL_HEIGHT = 172
+PANEL_RADIUS = 20
+HEADER_CENTER_Y = 40
+HEADER_TEXT_X = 88
+HEADER_LINE_OFFSET = 12
+NOTE_BADGE_SIZE = (78, 34)
+NOTE_BADGE_RADIUS = 11
+NOTE_WAVE_HEIGHTS = (7, 14, 20, 11, 6)
+NOTE_WAVE_STEP = 4
+NOTE_WAVE_WIDTH = 2
+HOLD_BAR_Y = 78
+HOLD_BAR_HEIGHT = 5
+HAND_ROW_Y = 108
+HAND_ROW_STEP = 36
+HAND_LABEL_OFFSET = 27
+HAND_COUNT_OFFSET = 78
+HAND_ICON_SIZE = 20
+FINGER_CHIPS_X = 114
+FINGER_CHIP_HEIGHT = 26
+FINGER_CHIP_GAP = 5
+FINGER_CHIP_RADIUS = 8
+DOCK_WIDTH = 460
+DOCK_HEIGHT = 48
+DOCK_MARGIN_BOTTOM = 16
+DOCK_RADIUS = 16
+DOCK_KEY_POSITIONS = (14, 150, 276)
+DOCK_KEY_SIZE = 24
+DOCK_KEY_RADIUS = 7
+DOCK_LABEL_GAP = 9
+DOCK_STATE_GAP = 6
+DOCK_DIVIDER_X = 351
+DOCK_FPS_PADDING = 16
+DOCK_PULSE_SIZE = 18
+ICON_STROKE = 1.65
+STATUS_DOT_RADIUS = 3
+FONT_TOTAL = 50
+FONT_HEADING = 19
+FONT_NOTE = 17
+FONT_BODY = 14
+FONT_CAPTION = 13
+FONT_CHIP = 12
 
 SKELETON_LINE_THICKNESS: int = 2
+SKELETON_GLOW_THICKNESS: int = 5
 LANDMARK_RADIUS: int = 4
-RAISED_TIP_RADIUS: int = 8
-WRIST_LABEL_OFFSET_Y: int = 22
+RAISED_TIP_RADIUS: int = 7
+RAISED_TIP_HALO_RADIUS: int = 12
+WRIST_LABEL_OFFSET_Y: int = 26
+WRIST_LABEL_SIZE = (88, 30)
+WRIST_LABEL_MARGIN = 8
 
+# Fallback OpenCV font scales (used only if Pillow is unavailable)
 FONT_SCALE_TOTAL: float = 1.05
-FONT_SCALE_BODY: float = 0.56
-FONT_SCALE_LABEL: float = 0.62
-FONT_SCALE_STATUS: float = 0.52
+FONT_SCALE_BODY: float = 0.54
+FONT_SCALE_LABEL: float = 0.58
+FONT_SCALE_STATUS: float = 0.50
 FONT_THICKNESS_TOTAL: int = 2
 FONT_THICKNESS_BODY: int = 1
 FONT_THICKNESS_LABEL: int = 2

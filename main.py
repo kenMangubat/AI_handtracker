@@ -1,8 +1,152 @@
-"""AI Finger Counter: entry point.
+"""AI Finger Counter: application entry point.
 
-Runs the real-time finger counting app (webcam -> MediaPipe -> finger logic ->
-smoothing -> HUD + tones). This file should only wire the modules in
-``finger_counter/`` together and run the main loop. See docs/PROJECT_SPEC.md §5.
-
-Status: not implemented yet. See docs/ROADMAP.md (Phase 3).
+Orchestrator (Layer 1): wires ``camera``, ``hand_tracker``, ``finger_logic``,
+``smoothing``, ``sound``, and ``hud`` into a real-time webcam loop with
+keyboard controls, FPS tracking, and guaranteed resource cleanup.
 """
+
+import sys
+import time
+
+import cv2
+
+from finger_counter import config, finger_logic, hud
+from finger_counter.camera import Camera, CameraError
+from finger_counter.datatypes import AppState
+from finger_counter.hand_tracker import HandTracker, ModelDownloadError
+from finger_counter.smoothing import HandSmoother, HoldTracker
+from finger_counter.sound import TonePlayer
+
+
+def _handle_key(key: int, app_state: AppState, tones: TonePlayer) -> None:
+    """Apply keyboard shortcuts to ``app_state`` (case-insensitive)."""
+    if key == 255 or key < 0:
+        return
+
+    lower_key = ord(chr(key).lower()) if 0 <= key <= 127 else key
+    if lower_key in config.KEY_QUIT:
+        app_state.running = False
+    elif lower_key == config.KEY_TOGGLE_SKELETON:
+        app_state.show_skeleton = not app_state.show_skeleton
+    elif lower_key == config.KEY_TOGGLE_MUTE:
+        app_state.muted = not app_state.muted
+        if app_state.muted:
+            tones.stop()
+
+
+def main() -> int:
+    """Run the AI Finger Counter desktop application.
+
+    Returns:
+        Process exit code (``0`` on clean exit, ``1`` on fatal startup error).
+    """
+    tracker: HandTracker | None = None
+    camera: Camera | None = None
+    tones: TonePlayer | None = None
+
+    try:
+        if not config.MODEL_PATH.is_file():
+            print("Downloading MediaPipe Hand Landmarker model (first run)...")
+        tracker = HandTracker()
+    except ModelDownloadError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    except Exception as exc:
+        print(f"Error: failed to initialize MediaPipe HandTracker: {exc}", file=sys.stderr)
+        return 1
+
+    try:
+        camera = Camera()
+    except CameraError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        tracker.close()
+        return 1
+
+    tones = TonePlayer()
+    if not tones.available:
+        print("Warning: no audio output device detected; continuing with sound disabled.")
+
+    smoother = HandSmoother()
+    hold_tracker = HoldTracker()
+    app_state = AppState(sound_available=tones.available)
+
+    try:
+        cv2.namedWindow(config.WINDOW_NAME, cv2.WINDOW_NORMAL)
+        if camera.width > 0 and camera.height > 0:
+            cv2.resizeWindow(config.WINDOW_NAME, camera.width, camera.height)
+
+        start_time = time.monotonic()
+        prev_time = start_time
+        failed_reads = 0
+
+        while app_state.running:
+            frame = camera.read()
+            if frame is None:
+                failed_reads += 1
+                if failed_reads >= config.CAMERA_READ_MAX_RETRIES:
+                    print("Camera feed disconnected. Exiting cleanly.", file=sys.stderr)
+                    break
+                continue
+            failed_reads = 0
+
+            now = time.monotonic()
+            dt = now - prev_time
+            prev_time = now
+            if dt > 0.0:
+                inst_fps = 1.0 / dt
+                if app_state.fps <= 0.0:
+                    app_state.fps = inst_fps
+                else:
+                    alpha = config.FPS_SMOOTHING_ALPHA
+                    app_state.fps = (1.0 - alpha) * app_state.fps + alpha * inst_fps
+
+            timestamp_ms = int((now - start_time) * 1000.0)
+            hands = tracker.detect(frame, timestamp_ms)
+            raw_states = [finger_logic.evaluate(hand) for hand in hands]
+            smoothed_states = smoother.update(raw_states)
+            total = sum(state.count for state in smoothed_states.values())
+
+            hold_event = hold_tracker.update(
+                total=total,
+                hands_visible=bool(smoothed_states),
+                now=now,
+            )
+            if hold_event.triggered and not app_state.muted:
+                tones.play(total)
+
+            hud.draw(
+                frame=frame,
+                hands=hands,
+                states=smoothed_states,
+                total=total,
+                hold=hold_event,
+                app_state=app_state,
+            )
+            cv2.imshow(config.WINDOW_NAME, frame)
+
+            key = cv2.waitKey(1) & 0xFF
+            _handle_key(key, app_state, tones)
+
+            # Detect window close via the OS title-bar X button
+            try:
+                if cv2.getWindowProperty(config.WINDOW_NAME, cv2.WND_PROP_VISIBLE) < 1:
+                    app_state.running = False
+            except cv2.error:
+                app_state.running = False
+
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if tones is not None:
+            tones.stop()
+        if camera is not None:
+            camera.release()
+        if tracker is not None:
+            tracker.close()
+        cv2.destroyAllWindows()
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

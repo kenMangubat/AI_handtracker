@@ -132,7 +132,8 @@ You can change the notes in `finger_counter/config.py`.
 | ------- | --- |
 | Black window / "Cannot open camera" | Close other apps using the camera (Zoom, Teams, browser). Try `CAMERA_INDEX = 1` in `config.py`. On Windows, check *Settings → Privacy → Camera*. |
 | `pip install mediapipe` fails | Use Python 3.10–3.12 (64-bit). |
-| Wrong count | Use good lighting, keep your hand fully in frame, and face your palm toward the camera. Thresholds can be tuned in `config.py`. |
+| Wrong count | Keep the wrist and fingertips in view. The app checks both 3D joints and visible finger extension. Try an open palm and a peace sign, then turn your hand over. |
+| Left and Right are reversed | Change `SWAP_HANDEDNESS` in `finger_counter/config.py` and restart. This setup uses `True`. Set it to `False` if your camera and model already give the correct labels. The selfie view stays mirrored. |
 | No sound | Press `m` to unmute and check your system volume. |
 
 ---
@@ -143,6 +144,7 @@ You can change the notes in `finger_counter/config.py`.
 - [OpenCV](https://opencv.org/) for camera capture and drawing
 - [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker) for AI hand tracking
 - [NumPy](https://numpy.org/) for geometry math and tone generation
+- [Pillow](https://python-pillow.org/) for crisp HUD typography and glass panels
 - [sounddevice](https://python-sounddevice.readthedocs.io/) for non-blocking audio playback
 
 ---

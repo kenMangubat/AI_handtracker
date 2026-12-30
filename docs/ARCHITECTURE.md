@@ -77,7 +77,7 @@ flowchart TD
 | `finger_logic.py` | 3 | Geometry rules | `angle(a, b, c) -> float`, `fingers_raised(world_lm) -> dict[str, bool]`, `evaluate(hand: HandResult) -> FingerState` | numpy, config, datatypes |
 | `smoothing.py` | 3 | Frame history, hold timer | `HandSmoother.update(states) -> dict[str, FingerState]`, `HoldTracker.update(total, hands_visible, now) -> HoldEvent` | config, datatypes |
 | `sound.py` | 2 | Audio buffers + backend | `TonePlayer()`, `.play(count)`, `.available: bool` | numpy, sounddevice / winsound, config |
-| `hud.py` | 2 | All drawing | `draw(frame, hands, states, total, hold, app_state) -> None` (draws in place) | cv2, config, datatypes |
+| `hud.py` | 2 | All drawing | `draw(frame, hands, states, total, hold, app_state) -> None` (draws in place) | cv2, numpy, Pillow (optional), config, datatypes |
 | `config.py` | 4 | Constants only | module-level UPPER_CASE constants | pathlib only |
 | `datatypes.py` | 4 | Shared dataclasses | see §4 | dataclasses, typing only |
 
@@ -95,7 +95,8 @@ classDiagram
         +str handedness  "Left or Right"
         +float score
         +list landmarks  "21 x (x, y, z) normalized"
-        +list world_landmarks  "21 x (x, y, z) meters"
+        +list world_landmarks  "21 metric points or empty"
+        +float image_aspect_ratio "frame width / height"
     }
     class FingerState {
         +str handedness
@@ -130,8 +131,8 @@ classDiagram
 
 **Conventions:**
 - Finger names are always exactly `"Thumb"`, `"Index"`, `"Middle"`, `"Ring"`, `"Pinky"`, in that order. Define them once as `config.FINGER_NAMES`.
-- Handedness is always `"Left"` or `"Right"`, meaning the **user's real hand** (valid because frames are mirrored before inference).
-- Landmark lists always have exactly **21** points, indexed as in PROJECT_SPEC §4.
+- The camera mirrors the frame once. `hand_tracker` maps model labels to the user's real hand via `SWAP_HANDEDNESS` before resolving duplicate labels. Smoothing and drawing consume the same corrected labels.
+- Each hand has **21** normalized image points and the actual frame aspect ratio. Metric landmarks are either 21 points or an empty list. `finger_logic.evaluate` starts with metric geometry and checks missed fingers against the aspect-corrected image skeleton when the palm is clearly visible (PROJECT_SPEC §4).
 
 ---
 

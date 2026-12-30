@@ -24,12 +24,12 @@ Specification: [PROJECT_SPEC.md](PROJECT_SPEC.md) · Architecture: [ARCHITECTURE
 - [x] `hud.py`: skeleton, hand labels, counter panel, hold bar, status line
 
 ## Phase 3: Integration
-- [ ] `main.py`: main loop, key handling (`s`, `m`, `q`/`Esc`), window-close detection, FPS, clean shutdown
+- [x] `main.py`: main loop, key handling (`s`, `m`, `q`/`Esc`), window-close detection, FPS, clean shutdown
 
 ## Phase 4: Testing and Tuning
-- [ ] Unit tests for `finger_logic` (straight, curled, rotated, upside-down synthetic hands)
+- [x] Unit tests for `finger_logic` (straight, curled, rotated, upside-down synthetic hands)
 - [ ] Unit tests for `smoothing` / `HoldTracker`
-- [ ] Manual test: every count 0–10 with both hands at several angles
+- [ ] Manual test: verify Left and Right separately, then every count 0–10 at several angles with palms and backs of hands facing the camera
 - [ ] Tune thresholds in `config.py` from the real-world tests
 
 ## Phase 5: Polish and Publish
@@ -44,3 +44,5 @@ Specification: [PROJECT_SPEC.md](PROJECT_SPEC.md) · Architecture: [ARCHITECTURE
 - **2026-12-30**: Added `docs/ARCHITECTURE.md` and the `datatypes.py` module for shared dataclasses.
 - **2026-12-30**: Completed Phase 1 — installed Python 3.12.10 (64-bit), created `.venv`, installed dependencies (`opencv-python`, `mediapipe`, `numpy`, `sounddevice`, `pytest`), and verified laptop webcam capture (`640×480`).
 - **2026-12-30**: Completed Phase 2 — implemented all 8 core modules in `finger_counter/` (`config.py`, `datatypes.py`, `camera.py`, `hand_tracker.py`, `finger_logic.py`, `smoothing.py`, `sound.py`, `hud.py`) and verified layer boundaries, pure logic, `sounddevice` backend, and HUD rendering.
+- **2026-12-30**: Completed Phase 3 — implemented `main.py` integration loop, upgraded `hud.py` to a modern frosted-glass UI with `Segoe UI` typography (via `Pillow` with OpenCV fallback), visual finger pills, glowing raised fingertips, and floating bottom control dock, downloaded `models/hand_landmarker.task`, and verified end-to-end pipeline (~49 FPS on CPU).
+- **2026-12-30**: Phase 4 added tests for palm-facing undercounts, rotated poses and hand labels. Added an image-based check for missed fingers and corrected reversed labels while preserving the mirrored view. Live verification remains open.

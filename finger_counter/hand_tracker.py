@@ -6,6 +6,7 @@ I/O layer module (Layer 2) and the **only** module permitted to import
 MediaPipe results into plain ``HandResult`` dataclasses.
 """
 
+from dataclasses import replace
 from pathlib import Path
 from types import TracebackType
 import urllib.error
@@ -89,14 +90,8 @@ def _resolve_duplicate_handedness(results: list[HandResult]) -> list[HandResult]
     keep_idx = 0 if results[0].score >= results[1].score else 1
     flip_idx = 1 - keep_idx
     flipped = results[flip_idx]
-    fixed = HandResult(
-        handedness=_opposite_hand(flipped.handedness),
-        score=flipped.score,
-        landmarks=flipped.landmarks,
-        world_landmarks=flipped.world_landmarks,
-    )
     updated = list(results)
-    updated[flip_idx] = fixed
+    updated[flip_idx] = replace(flipped, handedness=_opposite_hand(flipped.handedness))
     return updated
 
 
@@ -136,10 +131,8 @@ class HandTracker:
         """Run hand landmark detection on an already-mirrored BGR frame.
 
         Note:
-            Frames must be horizontally mirrored **before** calling this method.
-            MediaPipe assumes mirrored selfie input when labeling handedness, so
-            the returned ``"Left"`` / ``"Right"`` labels match the user's real
-            hands without swapping.
+            The camera has already mirrored the image. Apply the configured
+            label correction once, before resolving duplicates and smoothing.
 
         Args:
             frame_bgr: Mirrored BGR image from OpenCV.
@@ -162,21 +155,25 @@ class HandTracker:
         results: list[HandResult] = []
         world_sets = raw.hand_world_landmarks or []
         handedness_sets = raw.handedness or []
+        height, width = frame_bgr.shape[:2]
 
         for idx, norm_landmarks in enumerate(raw.hand_landmarks):
+            if len(norm_landmarks) != config.LANDMARK_COUNT:
+                continue
             landmarks: list[Point3D] = [
                 (float(lm.x), float(lm.y), float(lm.z)) for lm in norm_landmarks
             ]
-            if idx < len(world_sets) and world_sets[idx]:
-                world_landmarks: list[Point3D] = [
+            world_landmarks: list[Point3D] = []
+            if idx < len(world_sets) and len(world_sets[idx]) == config.LANDMARK_COUNT:
+                world_landmarks = [
                     (float(lm.x), float(lm.y), float(lm.z)) for lm in world_sets[idx]
                 ]
-            else:
-                world_landmarks = list(landmarks)
 
             if idx < len(handedness_sets) and handedness_sets[idx]:
                 category = handedness_sets[idx][0]
                 label = str(category.category_name)
+                if config.SWAP_HANDEDNESS and label in config.HAND_LABELS:
+                    label = _opposite_hand(label)
                 score = float(category.score)
             else:
                 label = config.HAND_LABELS[idx % len(config.HAND_LABELS)]
@@ -188,6 +185,7 @@ class HandTracker:
                     score=score,
                     landmarks=landmarks,
                     world_landmarks=world_landmarks,
+                    image_aspect_ratio=width / height,
                 )
             )
 

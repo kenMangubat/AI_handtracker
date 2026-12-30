@@ -2,11 +2,12 @@
 
 Pure logic module (Layer 3): depends only on ``numpy``, ``config``, and
 ``datatypes`` (no OpenCV or MediaPipe imports). Uses 3D joint angles and
-relative palm distances from metric world landmarks so counting stays accurate
-whether a hand is upright, tilted, sideways, or upside down.
+relative palm distances from metric world landmarks. The visible skeleton
+can recover clearly extended fingers when the depth estimate is unreliable.
 """
 
 from collections.abc import Sequence
+from math import dist
 
 import numpy as np
 
@@ -18,8 +19,7 @@ _EPSILON: float = 1e-9
 
 def distance(a: Point3D, b: Point3D) -> float:
     """Compute the Euclidean distance between two 3D points."""
-    vec = np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64)
-    return float(np.linalg.norm(vec))
+    return dist(a, b)
 
 
 def angle(a: Point3D, b: Point3D, c: Point3D) -> float:
@@ -111,13 +111,58 @@ def fingers_raised(world_landmarks: Sequence[Point3D]) -> dict[str, bool]:
     return result
 
 
-def evaluate(hand: HandResult) -> FingerState:
-    """Evaluate a detected hand and return its ``FingerState``.
-
-    Uses metric 3D ``world_landmarks`` for rotation-invariant geometry math.
-    """
-    landmarks = hand.world_landmarks if hand.world_landmarks else hand.landmarks
-    return FingerState(
-        handedness=hand.handedness,
-        raised=fingers_raised(landmarks),
+def _projected_palm_size(points: Sequence[Point3D]) -> float:
+    """Return a scale for a visible palm, or zero for an edge-on projection."""
+    wrist = points[config.WRIST_INDEX]
+    index = points[config.INDEX_MCP_INDEX]
+    pinky = points[config.PINKY_MCP_INDEX]
+    size = max(distance(wrist, points[config.MIDDLE_MCP_INDEX]), distance(index, pinky))
+    # Magnitude of the cross product is independent of rotation and mirroring.
+    area = abs(
+        (index[0] - wrist[0]) * (pinky[1] - wrist[1])
+        - (index[1] - wrist[1]) * (pinky[0] - wrist[0])
     )
+    return size if area >= config.PROJECTED_PALM_MIN_AREA * size**2 else 0.0
+
+
+def _recover_visible_fingers(hand: HandResult, raised: dict[str, bool]) -> None:
+    """Check missed fingers against the skeleton, independent of image depth."""
+    # MediaPipe normalizes x by width and y by height. Express both in units
+    # of frame height before measuring angles, including on widescreen feeds.
+    points = [(x * hand.image_aspect_ratio, y, 0.0) for x, y, _ in hand.landmarks]
+    palm = _projected_palm_size(points)
+    if palm <= _EPSILON:
+        return
+
+    for name, is_up in raised.items():
+        if is_up:
+            continue
+        indices = (
+            config.THUMB_INDICES if name == "Thumb" else config.FINGER_INDICES[name]
+        )
+        base, joint, _, tip = indices
+        # A curled finger seen end-on can look straight in projection. Require
+        # substantial reach along the whole finger and beyond its first joint.
+        reach = distance(points[base], points[tip])
+        outer_reach = distance(points[joint], points[tip])
+        if reach < palm * config.PROJECTED_FINGER_MIN_REACH:
+            continue
+        if outer_reach < palm * config.PROJECTED_OUTER_MIN_REACH:
+            continue
+        raised[name] = (
+            _is_thumb_raised(points)
+            if name == "Thumb"
+            else _is_finger_raised(points, indices)
+        )
+
+
+def evaluate(hand: HandResult) -> FingerState:
+    """Prefer metric 3D, then recover clearly extended fingers in the image."""
+    if len(hand.world_landmarks) == config.LANDMARK_COUNT:
+        raised = fingers_raised(hand.world_landmarks)
+    else:
+        raised = dict.fromkeys(config.FINGER_NAMES, False)
+
+    if not all(raised.values()) and len(hand.landmarks) == config.LANDMARK_COUNT:
+        _recover_visible_fingers(hand, raised)
+    return FingerState(handedness=hand.handedness, raised=raised)

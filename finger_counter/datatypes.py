@@ -18,14 +18,16 @@ class HandResult:
         handedness: User's real hand label (``"Left"`` or ``"Right"``).
         score: Handedness classification confidence in ``[0.0, 1.0]``.
         landmarks: 21 normalized image coordinates ``(x, y, z)`` for drawing.
-        world_landmarks: 21 metric 3D coordinates ``(x, y, z)`` in meters
-            for rotation-invariant finger math.
+        world_landmarks: 21 metric 3D points in meters, or empty if unavailable.
+        image_aspect_ratio: Actual frame width divided by height. Square by
+            default for callers with equally scaled image axes.
     """
 
     handedness: str
     score: float
     landmarks: list[Point3D]
     world_landmarks: list[Point3D]
+    image_aspect_ratio: float = 1.0
 
 
 @dataclass(frozen=True)
